@@ -1,0 +1,67 @@
+---
+- name: Ensure Debian Ansible package dependencies are installed
+  raw: |
+    if dpkg-query -s python3-apt 2>/dev/null | grep -q '^Status: install ok installed$' &&
+       dpkg-query -s python3-debian 2>/dev/null | grep -q '^Status: install ok installed$'; then
+      echo apt-module-dependencies-already-installed
+    else
+      apt-get update &&
+      DEBIAN_FRONTEND=noninteractive apt-get install -y python3-apt python3-debian &&
+      echo apt-module-dependencies-installed
+    fi
+  become: true
+  check_mode: false
+  register: python3_apt_bootstrap
+  changed_when: "'apt-module-dependencies-installed' in python3_apt_bootstrap.stdout"
+  when: ansible_facts['os_family'] == 'Debian'
+  tags: common
+
+- name: Update Debian package cache
+  apt:
+    update_cache: true
+    cache_valid_time: 3600
+  check_mode: false
+  when: ansible_facts['os_family'] == 'Debian'
+  tags: common
+
+- name: Update Red Hat package cache
+  command: "{{ ansible_facts['pkg_mgr'] }} makecache"
+  check_mode: false
+  changed_when: false
+  when: ansible_facts['os_family'] == 'RedHat'
+  tags: common
+
+- name: Install common packages on Amazon Linux
+  package:
+    name: "{{ (common_packages | difference(['curl'])) + ['curl-minimal'] }}"
+    state: present
+  when:
+    - ansible_facts['os_family'] == 'RedHat'
+    - ansible_facts['distribution'] is search('Amazon')
+  tags: common
+
+- name: Install common packages on other systems
+  package:
+    name: "{{ common_packages }}"
+    state: present
+  when: ansible_facts['distribution'] is not search('Amazon')
+  tags: common
+
+- name: Set hostname
+  hostname:
+    name: "{{ inventory_hostname }}"
+  tags: common
+
+- name: Set timezone
+  timezone:
+    name: "{{ timezone }}"
+  tags: common
+
+- name: Create deploy user
+  user:
+    name: deploy
+    groups: "{{ 'sudo' if ansible_facts['os_family'] == 'Debian' else 'wheel' }}"
+    append: true
+    shell: /bin/bash
+    state: present
+  tags: common
